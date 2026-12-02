@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -13,6 +14,7 @@ from tests.helpers import api_client
 from tests.helpers import create_test_app as create_app
 from server.cache import JsonCache
 from server.events import EventBus
+from server.models import MediaFile, ProbeRow
 from server.scheduler.service import Scheduler
 from server.stats import STATS_RETENTION, StatsService, build_snapshot, overview, savings
 from tests.helpers import database_context
@@ -170,6 +172,97 @@ async def test_requests_use_snapshot(tmp_path: Path, monkeypatch: pytest.MonkeyP
 
 
 @pytest.mark.asyncio
+async def test_track_inventory_reuse(tmp_path: Path) -> None:
+    async with database_context("stats-tracks") as db:
+        async with db() as session:
+            first = await add_library(session, "first")
+            second = await add_library(session, "second")
+            movie = await add_media(session, first, "movie.mkv", "h264")
+            show = await add_media(session, second, "show.mkv", "h264")
+            engine = session.get_bind()
+            await session.commit()
+
+        async def save_probe(media_id: int, raw: str | None) -> None:
+            async with db() as session:
+                media = await session.get(MediaFile, media_id)
+                assert media is not None
+                if media.probe_id is not None:
+                    previous = await session.get(ProbeRow, media.probe_id)
+                    assert previous is not None
+                    media.probe_id = None
+                    await session.flush()
+                    await session.delete(previous)
+                    await session.flush()
+                if raw is not None:
+                    probe = ProbeRow(media_file_id=media_id, raw_json=raw)
+                    session.add(probe)
+                    await session.flush()
+                    media.probe_id = probe.id
+                await session.commit()
+
+        parsed_libraries = []
+
+        def track_queries(_connection, _cursor, statement, parameters, _context, _many) -> None:
+            if "JOIN probes " in statement:
+                parsed_libraries.append({value for value in parameters.values() if type(value) is int})
+
+        service = StatsService(
+            db, JsonCache(tmp_path, clock=lambda: NOW), EventBus(), address=("stats", "tracks"), clock=lambda: NOW
+        )
+
+        async def refresh(libraries: list[set[int]]) -> dict:
+            parsed_libraries.clear()
+            await service.refresh()
+            assert parsed_libraries == libraries
+            snapshot = await service.read()
+            assert snapshot is not None
+            return {key: scope["inventory"] for key, scope in snapshot["scopes"].items()}
+
+        event.listen(engine, "before_cursor_execute", track_queries)
+        try:
+            await save_probe(show, '{"streams": [{"codec_type": "audio", "codec_name": "opus"}]}')
+            baseline = await refresh([{second}])
+            assert baseline["all"]["audio_codecs"] == {"opus": 1}
+            assert await refresh([]) == baseline
+
+            await save_probe(
+                movie,
+                json.dumps(
+                    {
+                        "streams": [
+                            {"codec_type": "audio", "codec_name": "aac", "tags": {"language": "en"}},
+                            {"codec_type": "subtitle", "codec_name": "subrip"},
+                        ]
+                    }
+                ),
+            )
+            added = await refresh([{first}])
+            assert added["all"]["audio_codecs"] == {"opus": 1, "aac": 1}
+            assert added["all"]["subtitle_codecs"] == {"subrip": 1}
+            assert added[str(first)]["audio_languages"] == {"eng": 1}
+            assert added[str(second)] == baseline[str(second)]
+
+            await save_probe(movie, "{invalid")
+            assert await refresh([{first}]) == baseline
+
+            async with db() as session:
+                media = await session.get(MediaFile, show)
+                assert media is not None
+                media.library_id = first
+                await session.commit()
+            moved = await refresh([{first}])
+            assert moved["all"]["audio_codecs"] == moved[str(first)]["audio_codecs"] == {"opus": 1}
+            assert moved[str(second)]["audio_codecs"] == {}
+
+            await save_probe(show, None)
+            removed = await refresh([{first}])
+            assert removed["all"]["audio_codecs"] == removed[str(first)]["audio_codecs"] == {}
+            assert removed["all"]["files"] == 2
+        finally:
+            event.remove(engine, "before_cursor_execute", track_queries)
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("failure", ["query", "write"])
 async def test_refresh_retains_success(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, failure: str) -> None:
     async with database_context("stats-failure") as db:
@@ -211,10 +304,10 @@ async def test_refresh_closes_snapshot(tmp_path: Path, monkeypatch: pytest.Monke
         sessions = []
         write = cache.write
 
-        async def capture(session, events, now):
+        async def capture(session, events, now, **kwargs):
             assert await session.scalar(text("SHOW transaction_read_only")) == "on"
             sessions.append(session)
-            return await build_snapshot(session, events, now)
+            return await build_snapshot(session, events, now, **kwargs)
 
         async def check_write(namespace, key, entry):
             assert not sessions[0].in_transaction()
@@ -240,10 +333,10 @@ async def test_startup_populates_stats(tmp_path: Path, monkeypatch: pytest.Monke
             await write(namespace, key, entry)
             ready.set()
 
-        async def capture(session, events, now):
+        async def capture(session, events, now, **kwargs):
             nonlocal calls
             calls += 1
-            return await build_snapshot(session, events, now)
+            return await build_snapshot(session, events, now, **kwargs)
 
         monkeypatch.setattr("server.stats.build_snapshot", capture)
         monkeypatch.setattr(app.state.cache, "write", published)
@@ -270,12 +363,12 @@ async def test_slow_refresh_isolated(tmp_path: Path, monkeypatch: pytest.MonkeyP
         entered, release = asyncio.Event(), asyncio.Event()
         calls = 0
 
-        async def slow(session, events, now):
+        async def slow(session, events, now, **kwargs):
             nonlocal calls
             calls += 1
             entered.set()
             await asyncio.wait_for(release.wait(), 3)
-            return await build_snapshot(session, events, now)
+            return await build_snapshot(session, events, now, **kwargs)
 
         monkeypatch.setattr("server.stats.build_snapshot", slow)
         clock = Clock()

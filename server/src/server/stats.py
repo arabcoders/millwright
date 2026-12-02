@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING
 
@@ -17,7 +18,7 @@ from server.models import Job, JobAttempt, JobEvent, Library, MediaFile, ProbeRo
 from server.queue.store import codec_distribution, jobs_finished_since, processing_backlog, queue_depth
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Sequence
 
     from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
     from sqlalchemy.sql.elements import ColumnElement
@@ -31,17 +32,21 @@ _STATUSES = tuple(
     status.value for status in (JobStatus.SUCCEEDED, JobStatus.FAILED, JobStatus.CANCELLED, JobStatus.SKIPPED)
 )
 _PROCESSING_KINDS = ("transcode", "remux", "unclassified")
+_TRACK_DISTRIBUTIONS = ("audio_codecs", "subtitle_codecs", "audio_languages", "subtitle_languages")
 _DISTRIBUTIONS = (
     "video_codecs",
     "containers",
     "resolutions",
     "health_status",
     "transcode_status",
-    "audio_codecs",
-    "subtitle_codecs",
-    "audio_languages",
-    "subtitle_languages",
+    *_TRACK_DISTRIBUTIONS,
 )
+
+
+@dataclass(kw_only=True)
+class _TrackInventory:
+    probe_ids: Sequence[int | None]
+    counts: dict[str, dict[str, int]]
 
 
 def _inventory() -> dict:
@@ -137,7 +142,64 @@ def _savings_filters() -> list:
     ]
 
 
-async def build_snapshot(session: AsyncSession, events: EventBus, now: datetime) -> dict:
+async def _refresh_track_inventory(
+    session: AsyncSession, linked_probes: dict[int, Sequence[int | None]], inventory: dict[int, _TrackInventory]
+) -> None:
+    changed = {
+        identifier: _TrackInventory(probe_ids=probe_ids, counts={key: {} for key in _TRACK_DISTRIBUTIONS})
+        for identifier, probe_ids in linked_probes.items()
+        if (previous := inventory.get(identifier)) is None or previous.probe_ids != probe_ids
+    }
+    for identifier in inventory.keys() - linked_probes.keys():
+        del inventory[identifier]
+    if not changed:
+        return
+
+    # Raw probe data remains text. Validate before casting so malformed probes do
+    # not abort the inventory snapshot.
+    raw = case(
+        (func.pg_input_is_valid(ProbeRow.raw_json, "jsonb"), cast(ProbeRow.raw_json, JSONB)),
+        else_=literal({}, JSONB),
+    )
+    # Strict array selection avoids reparsing the probe. Silent mode skips missing streams.
+    streams = (
+        func.jsonb_path_query(
+            raw,
+            cast('strict $.streams ? (@.type() == "array")[*]', JSONPATH),
+            literal({}, JSONB),
+            true(),
+        )
+        .table_valued(column("value", JSONB))
+        .render_derived()
+        .lateral()
+    )
+    kind = streams.c.value["codec_type"].as_string()
+    codec = func.coalesce(func.nullif(func.lower(func.trim(streams.c.value["codec_name"].as_string())), ""), "unknown")
+    language = streams.c.value["tags"]["language"].as_string()
+    title = streams.c.value["tags"]["title"].as_string()
+    rows = await session.execute(
+        select(MediaFile.library_id, kind, codec, language, title, func.count())
+        .select_from(MediaFile)
+        .join(ProbeRow, ProbeRow.id == MediaFile.probe_id)
+        .join(streams, true())
+        .where(MediaFile.library_id.in_(list(changed)), kind.in_(("audio", "subtitle")))
+        .group_by(MediaFile.library_id, kind, codec, language, title)
+    )
+    for identifier, stream_kind, name, language, title, count in rows:
+        language = normalize_language(language, title=title) if language and language.strip() else "und"
+        for key, value in ((f"{stream_kind}_codecs", name), (f"{stream_kind}_languages", language)):
+            distribution = changed[identifier].counts[key]
+            distribution[value] = distribution.get(value, 0) + int(count)
+    inventory.update(changed)
+
+
+async def build_snapshot(
+    session: AsyncSession,
+    events: EventBus,
+    now: datetime,
+    *,
+    track_inventory: dict[int, _TrackInventory] | None = None,
+) -> dict:
     dates = Dates(events.timezone)
     today = dates.local(now).date()
     first_day = today - timedelta(days=364)
@@ -149,12 +211,20 @@ async def build_snapshot(session: AsyncSession, events: EventBus, now: datetime)
     def targets(identifier: int) -> tuple[dict, dict]:
         return scopes["all"], scopes.setdefault(str(identifier), _scope())
 
-    rows = (
-        await session.execute(
-            select(MediaFile.library_id, func.count(), func.sum(MediaFile.size)).group_by(MediaFile.library_id)
-        )
-    ).all()
-    for identifier, count, size in rows:
+    # Probe writes replace the row. Sorted IDs capture membership without reading
+    # raw JSON and preserve the number of times each probe contributes.
+    probe_ids = (
+        func.array_agg(MediaFile.probe_id)
+        .aggregate_order_by(MediaFile.probe_id)
+        .filter(MediaFile.probe_id.is_not(None))
+    )
+    rows = await session.execute(
+        select(MediaFile.library_id, func.count(), func.sum(MediaFile.size), probe_ids).group_by(MediaFile.library_id)
+    )
+    linked_probes = {}
+    for identifier, count, size, ids in rows:
+        if ids:
+            linked_probes[identifier] = ids
         for scope in targets(identifier):
             scope["inventory"]["files"] += int(count)
             scope["inventory"]["bytes"] += int(size or 0)
@@ -220,44 +290,16 @@ async def build_snapshot(session: AsyncSession, events: EventBus, now: datetime)
                 distribution = scope["inventory"][key]
                 distribution[str(name)] = distribution.get(str(name), 0) + int(count)
 
-    # Raw probe data remains text. Validate before casting so malformed probes do
-    # not abort the inventory snapshot.
-    raw = case(
-        (func.pg_input_is_valid(ProbeRow.raw_json, "jsonb"), cast(ProbeRow.raw_json, JSONB)),
-        else_=literal({}, JSONB),
-    )
-    # Strict array selection avoids reparsing the probe. Silent mode skips missing streams.
-    streams = (
-        func.jsonb_path_query(
-            raw,
-            cast('strict $.streams ? (@.type() == "array")[*]', JSONPATH),
-            literal({}, JSONB),
-            true(),
-        )
-        .table_valued(column("value", JSONB))
-        .render_derived()
-        .lateral()
-    )
-    kind = streams.c.value["codec_type"].as_string()
-    codec = func.coalesce(func.nullif(func.lower(func.trim(streams.c.value["codec_name"].as_string())), ""), "unknown")
-    language = streams.c.value["tags"]["language"].as_string()
-    title = streams.c.value["tags"]["title"].as_string()
-    rows = (
-        await session.execute(
-            select(MediaFile.library_id, kind, codec, language, title, func.count())
-            .select_from(MediaFile)
-            .join(ProbeRow, ProbeRow.id == MediaFile.probe_id)
-            .join(streams, true())
-            .where(kind.in_(("audio", "subtitle")))
-            .group_by(MediaFile.library_id, kind, codec, language, title)
-        )
-    ).all()
-    for identifier, stream_kind, name, language, title, count in rows:
-        language = normalize_language(language, title=title) if language and language.strip() else "und"
-        for scope in targets(identifier):
-            for key, value in ((f"{stream_kind}_codecs", name), (f"{stream_kind}_languages", language)):
-                distribution = scope["inventory"][key]
-                distribution[value] = distribution.get(value, 0) + int(count)
+    if track_inventory is None:
+        track_inventory = {}
+    await _refresh_track_inventory(session, linked_probes, track_inventory)
+    for identifier, tracks in track_inventory.items():
+        total, library = targets(identifier)
+        for key, counts in tracks.counts.items():
+            library["inventory"][key] = counts.copy()
+            distribution = total["inventory"][key]
+            for name, count in counts.items():
+                distribution[name] = distribution.get(name, 0) + count
 
     # PostgreSQL applies the configured IANA timezone, including DST, before grouping.
     day = cast(func.timezone(events.timezone.key, Job.finished_at), Date).label("day")
@@ -475,6 +517,7 @@ class StatsService:
         # Do not reuse snapshots with current-size acquisition totals or missing fallback counts.
         self.address = (address[0], f"{address[1]}:{events.timezone}:media-original-acquisition")
         self.lock = asyncio.Lock()
+        self._track_inventory: dict[int, _TrackInventory] = {}
         self.clock = clock if clock is not None else utcnow
 
     async def refresh(self) -> None:
@@ -488,7 +531,7 @@ class StatsService:
                             read_only=True
                         )
                     )
-                    snapshot = await build_snapshot(session, self.events, now)
+                    snapshot = await build_snapshot(session, self.events, now, track_inventory=self._track_inventory)
                 await self.cache.write(
                     *self.address,
                     entry=CacheEntry(
@@ -507,4 +550,5 @@ class StatsService:
 
     async def invalidate(self) -> None:
         # The caller already owns the stats lock and has drained any refresh.
+        self._track_inventory.clear()
         await self.cache.delete(*self.address)

@@ -34,7 +34,7 @@ async def test_journal_action_results(env: Env, count: int) -> None:
         try:
             await wait_for(lambda: case.conn.messages("action_task"), case.conn.changed)
             append_message(env.workspace, case.offer["log_path"], message.model_dump(mode="json"))
-            await case.hub.read_journals()
+            await case.hub.sweep_once()
             await asyncio.wait_for(dispatch, 2)
             await case.hub.read_journals()
             async with env.factory() as session:

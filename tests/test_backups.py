@@ -981,10 +981,10 @@ async def test_mutation_invalidates_stats(backup_env, monkeypatch: pytest.Monkey
 
     app.state.reset_lock = RequestLock()
 
-    async def slow(session, events, now):
+    async def slow(session, events, now, **kwargs):
         nonlocal calls
         calls += 1
-        data = await build_snapshot(session, events, now)
+        data = await build_snapshot(session, events, now, **kwargs)
         if calls == 1:
             entered.set()
             await asyncio.wait_for(release.wait(), 3)

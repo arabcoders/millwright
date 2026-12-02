@@ -3238,24 +3238,32 @@ async def test_sweep_batch_cancellation(writer_env, monkeypatch):
 
 @pytest.mark.asyncio
 async def test_pending_actions_batches(env, monkeypatch):
+    from server.workspace import post_action_jobs
+
     monkeypatch.setattr(hub_module, "QUERY_BATCH", 1)
-    ids = [await file_job(env, name=f"movie-{index}.avi") for index in range(3)]
+    ids = [await file_job(env, name=f"movie-{index}.avi") for index in range(2)]
+    deferred = await file_job(
+        env, name="movie-deferred.avi", post_actions=[ExtractSubtitles(formats=["srt"], languages=["eng"])]
+    )
     async with env.factory() as session:
         await session.execute(update(Job).where(Job.id.in_(ids)).values(status=JobStatus.FAILED.value))
         session.add_all(JobEvent(job_id=jid, type="actions_pending", payload={}) for jid in ids)
+        await session.execute(update(Job).where(Job.id == deferred).values(status=JobStatus.SUCCEEDED.value))
         await session.commit()
     h = hub(env)
-    pruned = []
-    prune = h.staging.prune_job
-
-    async def record(jid):
-        pruned.append(jid)
-        await prune(jid)
-
-    monkeypatch.setattr(h.staging, "prune_job", record)
+    await asyncio.wait_for(h.recover_startup(), 3)
+    workspace = env.workspace / "jobs" / str(deferred)
+    with workspace_lock(workspace):
+        await asyncio.wait_for(h.sweep_once(), 3)
+        assert all(not (env.workspace / "jobs" / str(jid)).exists() for jid in ids)
+        assert workspace.is_dir()
+        async with env.factory() as session:
+            assert list(await session.scalars(post_action_jobs())) == [deferred]
     await asyncio.wait_for(h.sweep_once(), 3)
-    assert pruned == ids
-    assert all((env.library / f"movie-{index}.avi").read_bytes() == b"source" for index in range(3))
+    assert not workspace.exists()
+    async with env.factory() as session:
+        assert list(await session.scalars(post_action_jobs())) == []
+    assert all(path.read_bytes() == b"source" for path in env.library.glob("movie-*.avi"))
 
 
 @pytest.mark.asyncio
@@ -3383,7 +3391,7 @@ async def test_journal_actions_finish(env):
 
 @pytest.mark.asyncio
 async def test_offline_actions_finished(env):
-    from server.workspace import post_action_jobs, cleanup_workspace
+    from server.workspace import post_action_jobs
 
     async with post_action_case(env) as case:
         owner = case.hub.entries["node-a"]
@@ -3397,7 +3405,7 @@ async def test_offline_actions_finished(env):
             ),
             2,
         )
-        await cleanup_workspace(env.factory, env.workspace)
+        await asyncio.wait_for(case.hub.sweep_once(), 3)
         async with env.factory() as session:
             assert await session.scalar(post_action_jobs().where(Job.id == case.jid)) is None
         stored = (await attempt(env, case.jid))[0]
