@@ -108,9 +108,10 @@ from server.workspace import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable
+    from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable, Sequence
     from typing import NoReturn
 
+    from sqlalchemy import Row
     from sqlalchemy.ext.asyncio import AsyncSession
 
     from server.healthcheck import HealthcheckService
@@ -327,6 +328,7 @@ class NodeHub:
         self._close_task: asyncio.Task[None] | None = None
         self._action_waits: set[asyncio.Task] = set()
         self._action_jobs: dict[asyncio.Task, int] = {}
+        self._post_action_candidates: set[int] = set()
         self._finishing: dict[int, set[asyncio.Future[None]]] = {}
         self._completions: dict[tuple[int, int, int, str, str | None], asyncio.Task[None]] = {}
         self._completion_kinds: dict[tuple[int, int, int, str, str | None], str] = {}
@@ -1456,9 +1458,11 @@ class NodeHub:
                 update(NodeRow).values(state="offline", workspace_ready=False, workspace_free_bytes=None)
             )
             await session.commit()
+            self._post_action_candidates.update(await session.scalars(post_action_jobs()))
         await self.read_journals()
 
     async def read_journals(self, node_id: int | None = None, *, wait: bool = True) -> None:
+        candidate_ids = sorted(self._post_action_candidates)
         async with self.sessionmaker() as session:
             upper = await session.scalar(select(func.max(Job.id))) or 0
         stmt = (
@@ -1466,58 +1470,66 @@ class NodeHub:
             .join(JobAttempt, (JobAttempt.job_id == Job.id) & (JobAttempt.attempt_number == Job.attempts))
             .where(
                 Job.kind.in_(["transcode", "healthcheck", "mkv_stats"]),
+                Job.node_id.is_not(None),
                 JobAttempt.node_id == Job.node_id,
                 JobAttempt.log_path.is_not(None),
-                or_(
-                    Job.status.in_([JobStatus.CLAIMED, JobStatus.RUNNING]),
-                    (Job.status == JobStatus.SUCCEEDED) & Job.id.in_(post_action_jobs()),
-                ),
             )
         )
         if node_id is not None:
             stmt = stmt.where(Job.node_id == node_id)
+        active_attempts = stmt.where(Job.status.in_([JobStatus.CLAIMED, JobStatus.RUNNING]))
         after = 0
         while True:
             async with self.sessionmaker() as session:
                 attempts = (
                     await session.execute(
-                        stmt.where(Job.id > after, Job.id <= upper).order_by(Job.id).limit(QUERY_BATCH)
+                        active_attempts.where(Job.id > after, Job.id <= upper).order_by(Job.id).limit(QUERY_BATCH)
                     )
                 ).all()
             if not attempts:
                 break
             after = attempts[-1][0]
-            for job_id, attempt_id, assigned_node_id, log_path, number in attempts:
-                if (
-                    assigned_node_id is None
-                    or log_path is None
-                    or Path(log_path).parent != Path(f"jobs/{job_id}/attempts/{number}")
-                ):
+            await self._replay_journals(attempts, wait=wait)
+        for batch in batched(candidate_ids, QUERY_BATCH, strict=False):
+            candidates = post_action_jobs(scoped=True).where(Job.id.in_(batch))
+            async with self.sessionmaker() as session:
+                attempts = (
+                    await session.execute(
+                        stmt.where(Job.status == JobStatus.SUCCEEDED, Job.id.in_(candidates)).order_by(Job.id)
+                    )
+                ).all()
+            await self._replay_journals(attempts, wait=wait)
+
+    async def _replay_journals(
+        self, attempts: Sequence[Row[int, int, int | None, str | None, int]], *, wait: bool
+    ) -> None:
+        for job_id, attempt_id, assigned_node_id, log_path, number in attempts:
+            if (
+                assigned_node_id is None
+                or log_path is None
+                or Path(log_path).parent != Path(f"jobs/{job_id}/attempts/{number}")
+            ):
+                continue
+            try:
+                messages = await asyncio.to_thread(read_messages, self.workspace_dir, log_path)
+            except FileNotFoundError:
+                continue
+            except (OSError, ValueError) as exc:
+                LOG.warning("Job journal unavailable for job %s", job_id, extra={"error": error_message(exc)})
+                continue
+            for data in messages:
+                if data.get("type") not in {"finished", "action_report"}:
                     continue
                 try:
-                    messages = await asyncio.to_thread(read_messages, self.workspace_dir, log_path)
-                except FileNotFoundError:
+                    msg = parse_message(data)
+                except ValueError, TypeError:
                     continue
-                except (OSError, ValueError) as exc:
-                    LOG.warning("Job journal unavailable for job %s", job_id, extra={"error": error_message(exc)})
-                    continue
-                for data in messages:
-                    if data.get("type") not in {"finished", "action_report"}:
+                if isinstance(msg, (Finished, ActionReport)) and msg.job_id == job_id and msg.attempt_id == attempt_id:
+                    if isinstance(msg, Finished) and msg.log_path != log_path:
                         continue
-                    try:
-                        msg = parse_message(data)
-                    except ValueError, TypeError:
-                        continue
-                    if (
-                        isinstance(msg, (Finished, ActionReport))
-                        and msg.job_id == job_id
-                        and msg.attempt_id == attempt_id
-                    ):
-                        if isinstance(msg, Finished) and msg.log_path != log_path:
-                            continue
-                        task, _ = self._launch_completion(assigned_node_id, msg)
-                        if wait and task is not None:
-                            await asyncio.shield(task)
+                    task, _ = self._launch_completion(assigned_node_id, msg)
+                    if wait and task is not None:
+                        await asyncio.shield(task)
 
     async def sweep_once(self) -> None:
         await self.read_journals()
@@ -1638,28 +1650,26 @@ class NodeHub:
                 await session.commit()
             for entry, job_id in released:
                 self._release_slot(entry, job_id)
-        after = 0
-        while True:
-            async with self.sessionmaker() as session:
-                pending_actions = list(
-                    await session.scalars(
-                        select(Job.id)
-                        .where(
-                            Job.id > after,
-                            Job.id <= upper,
-                            Job.status.in_(_TERMINAL_STATUS_VALUES),
-                            Job.id.in_(post_action_jobs()),
-                        )
-                        .order_by(Job.id)
-                        .limit(QUERY_BATCH)
-                    )
-                )
-            if not pending_actions:
-                break
-            after = pending_actions[-1]
-            for job_id in pending_actions:
-                await self.staging.prune_job(job_id)
+        await self._prune_post_action_workspaces()
         LOG.debug("sweep pass complete")
+
+    async def _prune_post_action_workspaces(self) -> None:
+        candidates = sorted(self._post_action_candidates - self.staging.busy_jobs)
+        for batch in batched(candidates, QUERY_BATCH, strict=False):
+            async with self.sessionmaker() as session:
+                # Additions also hold the job lock. A completed check cannot
+                # discard an ID as another attempt records new work for it.
+                await session.execute(select(Job.id).where(Job.id.in_(batch)).order_by(Job.id).with_for_update())
+                pending = (
+                    await session.execute(
+                        post_action_jobs(scoped=True).where(Job.id.in_(batch)).add_columns(Job.status).order_by(Job.id)
+                    )
+                ).all()
+                self._post_action_candidates.difference_update(set(batch) - {job_id for job_id, _ in pending})
+            # The retry request handles cleanup while a job is pending again.
+            for job_id, status in pending:
+                if status in _TERMINAL_STATUS_VALUES:
+                    await self.staging.prune_job(job_id)
 
     def start(self) -> None:
         if self._tasks or self._close_task is not None:
@@ -2085,6 +2095,7 @@ class NodeHub:
             await set_node_state(session, msg.node_id, "online", now=self.clock())
             verified = []
             for batch in batched(msg.active_attempts, QUERY_BATCH, strict=False):
+                job_ids = [item.job_id for item in batch]
                 authorized = set(
                     (
                         await session.execute(
@@ -2093,14 +2104,15 @@ class NodeHub:
                                 JobAttempt, (JobAttempt.job_id == Job.id) & (JobAttempt.attempt_number == Job.attempts)
                             )
                             .where(
-                                Job.id.in_([item.job_id for item in batch]),
+                                Job.id.in_(job_ids),
                                 Job.kind.in_(["transcode", "healthcheck", "mkv_stats"]),
                                 Job.node_id == node_db_id,
                                 JobAttempt.node_id == node_db_id,
                                 or_(
                                     Job.status.in_([JobStatus.CLAIMED, JobStatus.RUNNING])
                                     & (Job.lease_expires_at >= self.clock()),
-                                    (Job.status == JobStatus.SUCCEEDED) & Job.id.in_(post_action_jobs()),
+                                    (Job.status == JobStatus.SUCCEEDED)
+                                    & Job.id.in_(post_action_jobs(scoped=True).where(Job.id.in_(job_ids))),
                                 ),
                             )
                             .limit(QUERY_BATCH)
@@ -2872,6 +2884,8 @@ class NodeHub:
                             verified_output_probe = verified
                             media.transcode_status = TranscodeStatus.TRANSCODED.value
                             media_id = media.id
+                            # Success can commit before the action event is recorded.
+                            self._post_action_candidates.add(job.id)
                             await finish(
                                 session,
                                 msg.job_id,
@@ -3952,6 +3966,7 @@ class NodeHub:
             )
             if latest == "actions_finished" or recorded is not None:
                 return False
+            self._post_action_candidates.add(job_id)
             if latest != "actions_pending":
                 session.add(
                     JobEvent(

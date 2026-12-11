@@ -61,10 +61,12 @@
                 color="neutral"
                 variant="outline"
                 size="sm"
-                icon="i-lucide-monitor-play"
                 :disabled="actionsBusy"
                 @click="emit('play')"
               >
+                <template #leading="{ ui }">
+                  <KarakuPlayIcon :class="ui.leadingIcon()" />
+                </template>
                 Play
               </UButton>
               <UTooltip :text="actionsTooltip">

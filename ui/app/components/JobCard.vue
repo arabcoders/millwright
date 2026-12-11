@@ -213,10 +213,12 @@
         color="neutral"
         variant="outline"
         size="sm"
-        icon="i-lucide-monitor-play"
         :disabled="busy"
         @click="$emit('play')"
       >
+        <template #leading="{ ui }">
+          <KarakuPlayIcon :class="ui.leadingIcon()" />
+        </template>
         Play
       </UButton>
       <UButton

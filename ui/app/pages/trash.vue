@@ -121,13 +121,17 @@
       </div>
       <UEmpty
         v-else-if="entries.length === 0 && !lastError"
-        :icon="query || libraryId !== TRASH_FILTER_ALL ? 'i-lucide-search-x' : 'i-lucide-trash-2'"
+        :icon="query || libraryId !== TRASH_FILTER_ALL ? 'i-lucide-search-x' : undefined"
         :title="
           query || libraryId !== TRASH_FILTER_ALL
             ? 'No trash matches the current filters.'
             : 'Trash is empty.'
         "
-      />
+      >
+        <template v-if="!query && libraryId === TRASH_FILTER_ALL" #leading>
+          <KarakuMascot pose="organizing" class="w-24" />
+        </template>
+      </UEmpty>
       <div v-else-if="entries.length" class="mw-card divide-y divide-default" :aria-busy="loading">
         <DeferredContent v-for="entry in entries" :key="entry.id" :min-height="144" class="min-w-0">
           <article

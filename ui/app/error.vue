@@ -4,20 +4,28 @@
       <UCard class="w-full">
         <div class="space-y-6">
           <div class="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
-            <div class="min-w-0 space-y-2">
-              <div class="flex flex-wrap items-center gap-2 text-sm text-toned">
-                <UIcon name="i-lucide-triangle-alert" class="size-4 text-warning" />
-                <span>Application error</span>
+            <div class="flex min-w-0 items-center gap-4">
+              <KarakuSign
+                v-if="error.status === 404"
+                label="404"
+                class="w-24 shrink-0 sm:w-32"
+                aria-hidden="true"
+              />
+              <div class="min-w-0 space-y-2">
+                <div class="flex flex-wrap items-center gap-2 text-sm text-toned">
+                  <UIcon name="i-lucide-triangle-alert" class="size-4 text-warning" />
+                  <span>Application error</span>
+                </div>
+
+                <h1 class="text-2xl font-semibold text-highlighted sm:text-3xl">
+                  {{ error.status || 'Unknown error' }}
+                  <span v-if="error.statusText"> - {{ error.statusText }}</span>
+                </h1>
+
+                <p class="max-w-3xl text-sm leading-6 text-toned">
+                  An error interrupted this page. Retry or return home.
+                </p>
               </div>
-
-              <h1 class="text-2xl font-semibold text-highlighted sm:text-3xl">
-                {{ error.status || 'Unknown error' }}
-                <span v-if="error.statusText"> - {{ error.statusText }}</span>
-              </h1>
-
-              <p class="max-w-3xl text-sm leading-6 text-toned">
-                An error interrupted this page. Retry or return home.
-              </p>
             </div>
 
             <div class="flex flex-wrap items-center gap-2 lg:justify-end">

@@ -140,8 +140,12 @@
       <UEmpty
         v-else-if="snapshot && !rows.length && !lastError"
         :title="summary?.summary.count ? 'No workspaces match these filters.' : 'No workspaces.'"
-        :icon="summary?.summary.count ? 'i-lucide-search-x' : 'i-lucide-folder-tree'"
-      />
+        :icon="summary?.summary.count ? 'i-lucide-search-x' : undefined"
+      >
+        <template v-if="!summary?.summary.count" #leading>
+          <KarakuMascot pose="organizing" class="w-24" />
+        </template>
+      </UEmpty>
       <div v-else-if="rows.length" class="mw-card divide-y divide-default" :aria-busy="loading">
         <DeferredContent v-for="row in rows" :key="row.workspace_id" :min-height="112" keep-mounted>
           <WorkspaceRowCard

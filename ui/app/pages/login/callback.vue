@@ -3,7 +3,7 @@
     <template #header>
       <div class="flex flex-wrap items-center justify-between gap-3">
         <h1 class="text-base font-semibold text-highlighted">Sign in</h1>
-        <ThemeButton square :show-label="false" />
+        <AppearanceMenu />
       </div>
     </template>
     <div class="space-y-5 text-center">

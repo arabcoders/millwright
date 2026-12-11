@@ -68,12 +68,11 @@
             </div>
           </article>
         </div>
-        <UEmpty
-          v-else-if="!error"
-          size="sm"
-          icon="i-lucide-book-open"
-          title="No starter presets available."
-        />
+        <UEmpty v-else-if="!error" size="sm" title="No starter presets available.">
+          <template #leading>
+            <KarakuMascot pose="organizing" class="w-24" />
+          </template>
+        </UEmpty>
       </div>
     </template>
   </UModal>

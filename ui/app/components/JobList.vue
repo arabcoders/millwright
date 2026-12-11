@@ -194,9 +194,12 @@
       <UEmpty
         v-else-if="!loading && !lastError"
         title="No jobs match the current filters."
-        icon="i-lucide-inbox"
         :size="dashboard ? 'sm' : undefined"
-      />
+      >
+        <template #leading>
+          <KarakuMascot pose="sleeping" :class="dashboard ? 'w-16' : 'w-24'" />
+        </template>
+      </UEmpty>
 
       <PaginationControls position="bottom" />
     </div>

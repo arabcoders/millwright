@@ -120,7 +120,11 @@
             </div>
           </li>
         </ul>
-        <UEmpty v-else variant="naked" size="sm" icon="i-lucide-inbox" title="No notifications" />
+        <UEmpty v-else variant="naked" size="sm" title="No notifications">
+          <template #leading>
+            <KarakuMascot pose="sleeping" class="w-16" />
+          </template>
+        </UEmpty>
 
         <footer class="mw-border-top-soft flex flex-wrap justify-end gap-2 p-4">
           <UButton

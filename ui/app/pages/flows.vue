@@ -142,7 +142,10 @@
         </div>
       </article>
     </div>
-    <UEmpty v-else-if="!lastError" icon="i-lucide-workflow" title="No flows saved yet.">
+    <UEmpty v-else-if="!lastError" title="No flows saved yet.">
+      <template #leading>
+        <KarakuMascot pose="developer" class="w-24" />
+      </template>
       <template #actions>
         <UButton
           size="sm"

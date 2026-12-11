@@ -59,18 +59,11 @@
             @click="activatePlayer"
           >
             <img
-              v-if="posterUrl"
               :src="posterUrl"
-              :alt="`${title} preview`"
+              :alt="posterUrl === placeholder ? '' : `${title} preview`"
               class="block h-full w-full bg-black object-contain opacity-90 transition duration-200 group-hover:opacity-100"
-              @error="posterFailed = true"
+              @error="handlePosterError"
             />
-            <div
-              v-else
-              class="flex h-full w-full items-center justify-center bg-black/90 text-white/80"
-            >
-              <UIcon :name="isAudio ? 'i-lucide-disc-3' : 'i-lucide-film'" class="size-12" />
-            </div>
             <div
               class="pointer-events-none absolute inset-0 bg-linear-to-t from-black/70 via-transparent to-black/20"
             />
@@ -116,12 +109,15 @@
                 color="neutral"
                 variant="soft"
                 size="xl"
-                icon="i-lucide-play"
                 class="pointer-events-auto shrink-0"
                 :loading="switchingToHls"
                 @click="activatePlayer"
-                >Play</UButton
               >
+                <template v-if="!switchingToHls" #leading="{ ui }">
+                  <KarakuPlayIcon :class="ui.leadingIcon()" />
+                </template>
+                Play
+              </UButton>
             </div>
           </div>
         </div>
@@ -132,7 +128,7 @@
           playsinline
           webkit-playsinline
           :preload="active ? 'auto' : 'none'"
-          :poster="posterUrl || undefined"
+          :poster="posterUrl"
           @error="handleSourceError"
           @loadeddata="syncVideoState"
           @loadedmetadata="handleLoadedMetadata"
@@ -640,12 +636,10 @@ const hasVideo = computed(() => payload.value?.media.has_video ?? false);
 const resumeKey = computed(() =>
   payload.value ? playbackResume.key(props.fileId, payload.value.generation) : '',
 );
-const isAudio = computed(() => !hasVideo.value);
 const mediaActive = computed(() => !loading.value && payload.value !== null);
 const playerPortal = computed(() => (isFullscreen.value ? playerContainer.value || false : true));
-const posterUrl = computed(() => {
-  return posterFailed.value ? '' : posterImage.value;
-});
+const { placeholder } = useNuxtApp().$appearance;
+const posterUrl = computed(() => (!posterFailed.value && posterImage.value) || placeholder.value);
 const sources = computed(() => {
   if (!payload.value || !active.value) return [];
   if (usingHls.value) {
@@ -945,11 +939,17 @@ async function loadPoster(): Promise<void> {
     if (destroyed.value) return;
     // Share the loaded image with Media Session instead of extracting it again.
     posterImage.value = URL.createObjectURL(image);
-    applyMediaSessionMetadata();
   } catch {
-    // Poster failures leave the media icon visible without blocking playback.
+    // Poster failures leave the placeholder visible without blocking playback.
   } finally {
     posterRequest = null;
+  }
+}
+
+function handlePosterError(event: Event): void {
+  const image = event.currentTarget;
+  if (image instanceof HTMLImageElement && image.getAttribute('src') === posterImage.value) {
+    posterFailed.value = true;
   }
 }
 
@@ -1502,13 +1502,12 @@ async function toggleFullscreen(): Promise<void> {
 }
 
 function applyMediaSessionMetadata(): void {
-  if (!('mediaSession' in navigator)) return;
-  const metadata: MediaMetadataInit = { title: props.title };
-  if (posterUrl.value) {
-    metadata.artwork = [{ src: posterUrl.value }];
-  }
+  if (!payload.value || destroyed.value || !('mediaSession' in navigator)) return;
   try {
-    navigator.mediaSession.metadata = new MediaMetadata(metadata);
+    navigator.mediaSession.metadata = new MediaMetadata({
+      title: props.title,
+      artwork: [{ src: posterUrl.value }],
+    });
     navigator.mediaSession.setActionHandler('play', () => {
       if (!active.value) activatePlayer();
       else void videoElement.value?.play();
@@ -1596,6 +1595,7 @@ function teardown(): void {
 watch(open, (value) => {
   if (!value) teardown();
 });
+watch(posterUrl, applyMediaSessionMetadata);
 
 const handleVisibilityChange = (): void => {
   if (document.visibilityState === 'hidden') persistProgress(true);
@@ -1614,7 +1614,7 @@ onMounted(async () => {
   await loadPayload();
   if (destroyed.value) return;
   renewalTimer = window.setInterval(refreshGrant, 30000);
-  if (payload.value && 'mediaSession' in navigator) applyMediaSessionMetadata();
+  applyMediaSessionMetadata();
   void loadPoster();
 });
 

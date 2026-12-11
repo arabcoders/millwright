@@ -5,18 +5,12 @@
         class="shell-surface flex min-h-dvh w-full items-center justify-center px-4 py-8 sm:px-6"
       >
         <div class="w-full max-w-md space-y-6">
-          <header class="space-y-3 text-center">
-            <div
-              class="mx-auto inline-flex size-14 items-center justify-center rounded-md border border-default bg-elevated/80 shadow-sm"
-            >
-              <img
-                :src="uri('/images/favicon-192.png')"
-                alt="Millwright logo"
-                class="size-10 rounded-md object-contain"
-              />
-            </div>
-            <p class="text-2xl font-semibold text-highlighted">Millwright</p>
+          <header class="mw-karaku mx-auto w-56 [&_svg]:h-auto [&_svg]:w-full">
+            <span class="sr-only">Millwright</span>
+            <div class="dark:hidden" aria-hidden="true" v-html="lightLogo" />
+            <div class="hidden dark:block" aria-hidden="true" v-html="darkLogo" />
           </header>
+          <NewVersion />
           <slot />
         </div>
       </main>
@@ -26,5 +20,6 @@
 
 <script setup lang="ts">
 import AppRoot from '~/components/AppRoot.vue';
-import { uri } from '~/utils';
+import darkLogo from '~~/public/brand/logo-dark.svg?raw';
+import lightLogo from '~~/public/brand/logo-primary.svg?raw';
 </script>

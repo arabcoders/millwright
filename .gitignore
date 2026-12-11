@@ -31,11 +31,9 @@ wheels/
 .ruff_cache
 .ty
 
-# Local agent guidance. Never commit.
-AGENTS.md
-
 # Read-only reference material. Never commit.
 vendor/
+var/
 
 # Nuxt UI build artifacts
 ui/node_modules/

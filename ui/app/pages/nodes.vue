@@ -195,14 +195,17 @@
 
     <UEmpty
       v-else-if="!loading && !lastError"
-      icon="i-lucide-server-off"
       title="No nodes connected."
       :description="
         registration?.enabled
           ? 'Start a node and claim it here.'
           : 'Enable Allow new nodes to register a node.'
       "
-    />
+    >
+      <template #leading>
+        <KarakuMascot pose="scheduling" class="w-24" />
+      </template>
+    </UEmpty>
 
     <NodeDetailsModal
       v-if="selectedNode"
