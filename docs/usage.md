@@ -1,5 +1,14 @@
 # Using Millwright
 
+## Change the color theme
+
+Open **Appearance** in the toolbar or go to **Account -> Web UI settings**. Hover over a theme or
+highlight it with the arrow keys to preview it. Select it to keep it, or choose **Default** to restore
+Millwright's original colors.
+
+**Color mode** selects the light or dark version of the theme. Choose **System** to follow your device.
+Your browser saves the theme and color mode separately.
+
 ## Add a library
 
 Use paths as seen by the server. If Docker mounts a host directory at `/media`, enter `/media` as the

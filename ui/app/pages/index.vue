@@ -254,9 +254,12 @@
         <UEmpty
           v-else-if="!recentFilesLoading && !recentFilesError"
           title="No files indexed yet."
-          icon="i-lucide-files"
           size="sm"
-        />
+        >
+          <template #leading>
+            <KarakuMascot pose="organizing" class="w-16" />
+          </template>
+        </UEmpty>
       </template>
     </section>
 
@@ -330,12 +333,11 @@
             />
           </DeferredContent>
         </div>
-        <UEmpty
-          v-else-if="!processingLoading && !processingError"
-          title="No active jobs"
-          icon="i-lucide-inbox"
-          size="sm"
-        />
+        <UEmpty v-else-if="!processingLoading && !processingError" title="No active jobs" size="sm">
+          <template #leading>
+            <KarakuMascot pose="sleeping" class="w-16" />
+          </template>
+        </UEmpty>
         <p v-if="processingTotal > processingJobs.length" class="text-sm text-toned">
           Showing {{ processingJobs.length }} of {{ processingTotal }} processing jobs.
           <NuxtLink :to="`/jobs?status=${processingJobStatuses.join(',')}`" class="text-primary"

@@ -133,11 +133,11 @@
         </div>
       </article>
     </div>
-    <UEmpty
-      v-else-if="!error"
-      icon="i-lucide-webhook"
-      title="No incoming webhooks configured yet."
-    />
+    <UEmpty v-else-if="!error" title="No incoming webhooks configured yet.">
+      <template #leading>
+        <KarakuMascot pose="developer" class="w-24" />
+      </template>
+    </UEmpty>
   </main>
 </template>
 

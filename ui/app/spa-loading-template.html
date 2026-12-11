@@ -1,22 +1,22 @@
 <style>
   #spa-loading-page {
     color-scheme: dark;
-    --bg: #0c0a09;
-    --bg-deep: #1c1917;
-    --panel: rgb(28 25 23 / 0.84);
-    --border: rgb(168 162 158 / 0.16);
+    --bg: var(--mw-theme-background, #0c0a09);
+    --bg-deep: var(--mw-theme-muted, #1c1917);
+    --panel: var(--mw-theme-panel, rgb(28 25 23 / 0.84));
+    --border: var(--mw-theme-border-subtle, rgb(168 162 158 / 0.16));
     --shadow: rgb(12 10 9 / 0.45);
-    --text: #fafaf9;
-    --muted: #a8a29e;
-    --accent: #818cf8;
-    --accent-soft: rgb(129 140 248 / 0.18);
+    --text: var(--mw-theme-foreground, #fafaf9);
+    --muted: var(--mw-theme-text-muted, #a8a29e);
+    --accent: var(--mw-theme-action, #818cf8);
+    --accent-soft: color-mix(in srgb, var(--accent) 18%, transparent);
     position: fixed;
     inset: 0;
     padding: calc(1rem + env(safe-area-inset-top)) calc(1rem + env(safe-area-inset-right))
       calc(1rem + env(safe-area-inset-bottom)) calc(1rem + env(safe-area-inset-left));
     display: grid;
     place-items: center;
-    overflow-x: hidden;
+    overflow: hidden;
     color: var(--text);
     user-select: none;
     font-family:
@@ -32,15 +32,14 @@
 
   .light #spa-loading-page {
     color-scheme: light;
-    --bg: #fafaf9;
-    --bg-deep: #f5f5f4;
-    --panel: rgb(255 255 255 / 0.84);
-    --border: rgb(28 25 23 / 0.1);
+    --bg: var(--mw-theme-background, #fafaf9);
+    --bg-deep: var(--mw-theme-muted, #f5f5f4);
+    --panel: var(--mw-theme-panel, rgb(255 255 255 / 0.84));
+    --border: var(--mw-theme-border-subtle, rgb(28 25 23 / 0.1));
     --shadow: rgb(28 25 23 / 0.14);
-    --text: #1c1917;
-    --muted: #57534e;
-    --accent: #4f46e5;
-    --accent-soft: rgb(79 70 229 / 0.18);
+    --text: var(--mw-theme-foreground, #1c1917);
+    --muted: var(--mw-theme-text-muted, #57534e);
+    --accent: var(--mw-theme-action, #4f46e5);
   }
 
   #spa-loading-page::before {
@@ -57,7 +56,7 @@
 
   #spa-loading-page .loading-card {
     box-sizing: border-box;
-    min-width: 400px;
+    min-width: min(400px, 100%);
     width: min(100%, 29rem);
     position: relative;
     padding: 1.65rem;
@@ -74,12 +73,15 @@
     gap: 0.95rem;
   }
 
-  #spa-loading-page .brand img {
-    width: 2.8rem;
-    height: 2.8rem;
+  #spa-loading-page .loading-mascot {
+    width: 6rem;
     flex: none;
+  }
+
+  #spa-loading-page .loading-mascot svg {
     display: block;
-    object-fit: contain;
+    width: 100%;
+    height: auto;
   }
 
   #spa-loading-page .brand-copy {
@@ -91,7 +93,6 @@
     font-size: 0.74rem;
     font-weight: 700;
     letter-spacing: 0.18em;
-    text-transform: uppercase;
     color: var(--muted);
   }
 
@@ -135,19 +136,19 @@
   }
 
   @keyframes spa-loading-slide {
-    0% {
+    from {
       transform: translateX(-130%);
     }
 
-    100% {
+    to {
       transform: translateX(330%);
     }
   }
 
   @media (max-width: 560px) {
     #spa-loading-page .loading-card {
-      min-width: min(400px, 100%);
       padding: 1.3rem;
+      transform: translateY(clamp(-2.75rem, -7vh, -1.5rem));
     }
 
     #spa-loading-page .brand {
@@ -169,7 +170,7 @@
 <div id="spa-loading-page">
   <main class="loading-card" role="status" aria-live="polite" aria-busy="true">
     <div class="brand">
-      <img src="/images/favicon-192.png" alt="" aria-hidden="true" />
+      <div class="mw-karaku loading-mascot" aria-hidden="true"><!-- karaku-waving --></div>
 
       <div class="brand-copy">
         <p class="label">Millwright</p>

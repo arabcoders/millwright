@@ -10,8 +10,13 @@ const faviconHash = createHash('sha256')
   .digest('hex')
   .slice(0, 12);
 
+const faviconSvgHash = createHash('sha256')
+  .update(readFileSync(new URL('./public/favicon.svg', import.meta.url)))
+  .digest('hex')
+  .slice(0, 12);
+
 const appleIconHash = createHash('sha256')
-  .update(readFileSync(new URL('./public/images/favicon.png', import.meta.url)))
+  .update(readFileSync(new URL('./public/apple-touch-icon.png', import.meta.url)))
   .digest('hex')
   .slice(0, 12);
 
@@ -47,6 +52,10 @@ export default defineNuxtConfig({
         }
         return upgrade(req, socket, head);
       };
+    },
+    'vite:extendConfig'(config) {
+      // Nuxt 4.7 still adds the deprecated Vite option to both bundles.
+      delete config.css?.devSourcemap;
     },
   },
   runtimeConfig: {
@@ -84,18 +93,29 @@ export default defineNuxtConfig({
       base: { href: '/' },
       link: [
         { rel: 'icon', type: 'image/x-icon', href: `favicon.ico?v=${faviconHash}` },
-        { rel: 'manifest', href: 'manifest.webmanifest?v=100' },
+        { rel: 'icon', type: 'image/svg+xml', href: `favicon.svg?v=${faviconSvgHash}` },
+        { rel: 'manifest', href: 'manifest.webmanifest?v=102' },
         {
           rel: 'apple-touch-icon',
-          sizes: '1024x1024',
-          href: `images/favicon.png?v=${appleIconHash}`,
+          sizes: '180x180',
+          href: `apple-touch-icon.png?v=${appleIconHash}`,
         },
-        { rel: 'apple-touch-startup-image', href: 'images/logo.png' },
+        { rel: 'apple-touch-startup-image', href: 'images/logo.png?v=102' },
       ],
     },
     pageTransition: { name: 'page', mode: 'out-in' },
   },
-  modules: ['./modules/icon-reload', '@nuxt/ui', '@vueuse/nuxt', '@nuxt/eslint'],
+  modules: [
+    './modules/icon-reload',
+    './modules/themes/module',
+    '@nuxt/ui',
+    '@vueuse/nuxt',
+    '@nuxt/eslint',
+    (_, nuxt) => {
+      nuxt.options.app.head.meta ??= [];
+      nuxt.options.app.head.meta.push({ name: 'millwright-build', content: nuxt.options.buildId });
+    },
+  ],
   icon: {
     provider: 'none',
     fallbackToApi: false,
@@ -121,6 +141,9 @@ export default defineNuxtConfig({
     ...extraNitro,
   },
   vite: {
+    dev: {
+      sourcemap: { css: !isProd },
+    },
     optimizeDeps: {
       include: ['@vue/devtools-core', '@vue/devtools-kit', '@vue-flow/core'],
     },
@@ -143,7 +166,7 @@ export default defineNuxtConfig({
   telemetry: false,
   compatibilityDate: '2025-08-03',
   experimental: {
-    checkOutdatedBuildInterval: 1000 * 60 * 60,
+    checkOutdatedBuildInterval: false,
     payloadExtraction: 'client',
     defaults: {
       nuxtLink: {

@@ -17,9 +17,7 @@
             <UIcon name="i-lucide-palette" class="size-5 text-toned" aria-hidden="true" />
             Appearance
           </h2>
-          <UFormField label="Theme">
-            <USelect v-model="color.preference" :items="themes" class="w-full" />
-          </UFormField>
+          <AppearancePicker v-if="open" />
           <USwitch
             v-model="animations"
             label="Page animations"
@@ -90,12 +88,6 @@ import { useBackground } from '~/composables/useBackground';
 const open = defineModel<boolean>('open', { default: false });
 defineEmits<{ 'after:leave': [] }>();
 
-const color = useColorMode();
-const themes = [
-  { label: 'System', value: 'system' },
-  { label: 'Light', value: 'light' },
-  { label: 'Dark', value: 'dark' },
-];
 const settingsSwitchUi = {
   root: 'w-full flex-row-reverse justify-between gap-3',
   wrapper: 'ms-0 flex-1',

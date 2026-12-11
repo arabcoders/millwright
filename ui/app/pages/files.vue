@@ -205,11 +205,11 @@
           />
         </DeferredContent>
       </div>
-      <UEmpty
-        v-else-if="!lastError"
-        title="No files match the current filters."
-        icon="i-lucide-folder-open"
-      />
+      <UEmpty v-else-if="!lastError" title="No files match the current filters.">
+        <template #leading>
+          <KarakuMascot pose="organizing" class="w-24" />
+        </template>
+      </UEmpty>
 
       <PaginationControls position="bottom" />
     </div>

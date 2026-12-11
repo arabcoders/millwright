@@ -109,11 +109,11 @@
         </div>
       </article>
     </div>
-    <UEmpty
-      v-else-if="!lastError"
-      icon="i-lucide-bell"
-      title="No notification targets configured yet."
-    />
+    <UEmpty v-else-if="!lastError" title="No notification targets configured yet.">
+      <template #leading>
+        <KarakuMascot pose="sleeping" class="w-24" />
+      </template>
+    </UEmpty>
 
     <NotificationTargetEditorModal
       v-model:open="editorOpen"

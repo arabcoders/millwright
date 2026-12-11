@@ -33,11 +33,7 @@
                   <span
                     class="relative inline-flex size-10 shrink-0 items-center justify-center rounded-md border border-default bg-elevated/80 shadow-sm"
                   >
-                    <img
-                      :src="uri('/images/favicon-192.png')"
-                      alt="Millwright"
-                      class="size-7 rounded-md object-contain"
-                    />
+                    <KarakuMascot pose="head" class="size-8" />
                     <span
                       aria-hidden="true"
                       class="absolute right-0 bottom-0 size-2.5 rounded-full ring-2 ring-default"
@@ -116,7 +112,7 @@
                       />
                     </UTooltip>
 
-                    <ThemeButton :square="true" :show-label="false" />
+                    <AppearanceMenu />
 
                     <NotificationCenterDropdown />
 
@@ -165,7 +161,7 @@
                     }"
                   />
                   <div class="flex min-h-0 min-w-0 max-w-full flex-1 flex-col gap-4">
-                    <NewVersion />
+                    <NewVersion show-changelog />
                     <UAlert
                       v-if="systemLoaded && !dateTimezone"
                       color="error"
@@ -313,8 +309,7 @@ import { useAuth } from '~/composables/useAuth';
 import { useBackground } from '~/composables/useBackground';
 import AppRoot from '~/components/AppRoot.vue';
 import NewVersion from '~/components/NewVersion.vue';
-import ThemeButton from '~/components/ThemeButton.vue';
-import { formatPageTitle, to_api_error, uri } from '~/utils';
+import { formatPageTitle, to_api_error } from '~/utils';
 import { getSidebarSwipeMode } from '~/utils/sidebarSwipe';
 import { useDialog } from '~/composables/useDialog';
 import Dialog from '~/components/Dialog.vue';

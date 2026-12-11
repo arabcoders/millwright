@@ -5,7 +5,7 @@
         <h1 class="text-base font-semibold text-highlighted">
           {{ serverStatus?.setup_required ? 'Create your account' : 'Sign in' }}
         </h1>
-        <ThemeButton square :show-label="false" />
+        <AppearanceMenu />
       </div>
     </template>
     <div class="space-y-5">

@@ -235,11 +235,11 @@
         />
       </article>
     </div>
-    <UEmpty
-      v-else-if="!lastError"
-      icon="i-lucide-folder-tree"
-      title="No libraries configured yet."
-    />
+    <UEmpty v-else-if="!lastError" title="No libraries configured yet.">
+      <template #leading>
+        <KarakuMascot pose="organizing" class="w-24" />
+      </template>
+    </UEmpty>
 
     <LibraryEditorModal
       v-if="editorOpen"

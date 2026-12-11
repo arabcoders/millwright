@@ -158,7 +158,11 @@
         </div>
       </section>
     </div>
-    <UEmpty v-else-if="!lastError" icon="i-lucide-puzzle" title="No plugins loaded." />
+    <UEmpty v-else-if="!lastError" title="No plugins loaded.">
+      <template #leading>
+        <KarakuMascot pose="developer" class="w-24" />
+      </template>
+    </UEmpty>
     <PluginDetailModal v-model:open="pluginModalOpen" :plugin="selectedPlugin" />
   </main>
 </template>
