@@ -2,7 +2,13 @@ import type { JobRow, MediaFileRow } from '../types/api';
 
 export type StatusColor = 'success' | 'error' | 'neutral' | 'warning' | 'info';
 
-export type StatusInfo = { label: string; color: StatusColor; icon: string; active?: boolean };
+export type StatusInfo = {
+  label: string;
+  color: StatusColor;
+  colorClass?: string;
+  icon: string;
+  active?: boolean;
+};
 
 const values: Record<string, StatusInfo> = {};
 
@@ -18,6 +24,12 @@ const add = (
   }
 };
 
+const notNeeded = {
+  color: 'success',
+  colorClass: 'mw-muted-success',
+  icon: 'i-lucide-skip-forward',
+} as const;
+
 add('job', {
   pending: { color: 'neutral', icon: 'i-lucide-hourglass', active: true },
   staging: { label: 'Preparing', color: 'info', icon: 'i-lucide-hourglass', active: true },
@@ -28,7 +40,7 @@ add('job', {
   verifying: { color: 'info', icon: 'i-lucide-search-check', active: true },
   finalizing: { color: 'info', icon: 'i-lucide-settings-2', active: true },
   succeeded: { color: 'success', icon: 'i-lucide-circle-check' },
-  skipped: { label: 'Not needed', color: 'neutral', icon: 'i-lucide-skip-forward' },
+  skipped: { label: 'Not needed', ...notNeeded },
   failed: { color: 'error', icon: 'i-lucide-circle-x' },
   cancelled: { color: 'neutral', icon: 'i-lucide-ban' },
 });
@@ -60,7 +72,7 @@ add('media', {
       .filter(([key, info]) => key.startsWith('job:') && key !== 'job:pending' && info.active)
       .map(([key, info]) => [key.slice(4), info]),
   ),
-  not_needed: { label: 'Transcode not needed', color: 'neutral', icon: 'i-lucide-skip-forward' },
+  not_needed: { label: 'Transcode not needed', ...notNeeded },
   transcoded: { color: 'success', icon: 'i-lucide-circle-check' },
 });
 add('health', {
@@ -158,6 +170,7 @@ export const jobIndicatorInfo = (
           : null
       : null;
   return {
+    ...status,
     icon: kind.icon,
     color: health === 'Corrupt' ? 'error' : status.color,
     label: `${kind.label}: ${status.label}${health ? ` (${health})` : ''}`,
@@ -177,8 +190,8 @@ export const fileIndicatorInfo = (
     ? `${statusInfo(file.active_job_kind ?? '', 'kind').label}: ${active.label}. `
     : '';
   return {
+    ...(active ?? (health.color === 'error' ? health : transcode)),
     icon: 'i-lucide-file-video',
-    color: active ? active.color : health.color === 'error' ? 'error' : transcode.color,
     label: `${progress}${transcode.label}. Health: ${health.label}.`,
   };
 };

@@ -56,7 +56,10 @@ const statusBars: Record<StatusColor, string> = {
 const barClass = (key: string, index: number) => {
   const normalized = key.toLowerCase();
   if (key === 'Other') return 'bg-muted';
-  if (props.statusGroup) return statusBars[statusInfo(key, props.statusGroup).color];
+  if (props.statusGroup) {
+    const status = statusInfo(key, props.statusGroup);
+    return [statusBars[status.color], status.colorClass];
+  }
   if (['successful', 'success', 'succeeded', 'healthy', 'transcoded'].includes(normalized))
     return 'bg-success';
   if (['failed', 'error', 'corrupt'].includes(normalized)) return 'bg-error';

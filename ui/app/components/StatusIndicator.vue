@@ -23,7 +23,7 @@ const colors: Record<StatusColor, string> = {
           role="img"
           :aria-label="info.label"
           class="flex size-8 items-center justify-center rounded-md"
-          :class="colors[info.color]"
+          :class="[colors[info.color], info.colorClass]"
         >
           <UIcon :name="info.icon" class="size-4" aria-hidden="true" />
         </span>

@@ -248,6 +248,7 @@
   --ui-radius: 0.5rem;
   --ui-container: 96rem;
   --ui-header-height: 4.25rem;
+  --mw-muted-success: color-mix(in srgb, var(--ui-success) 60%, var(--ui-text-highlighted));
   --mw-border-strong: var(--ui-border-accented);
   --mw-surface-border-soft: var(--ui-border-accented);
   --mw-surface-border-solid: var(--ui-border-accented);
@@ -285,6 +286,10 @@
   --ui-warning: var(--mw-theme-warning);
   --ui-success: var(--mw-theme-success);
   --ui-error: var(--mw-theme-error);
+}
+
+.mw-muted-success {
+  --ui-success: var(--mw-muted-success);
 }
 
 .mw-theme-swatch {
