@@ -102,6 +102,7 @@
         group="kind"
       />
       <StatusBadge
+        v-if="file.active_job_kind === 'healthcheck' || file.health_status !== 'pending'"
         :status="statusFor('healthcheck', file.health_status)"
         :group="file.active_job_kind === 'healthcheck' ? 'job' : 'health'"
       />
